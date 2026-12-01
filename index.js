@@ -101,11 +101,13 @@ const jobs = new Map();
 const partials = new Map();
 // Ključ prevoda -> { error, until }: kako dolgo po napaki ne poskušamo znova.
 const recentFailures = new Map();
+// Izvorni podnapis (fileId + video) -> { key, promise } prevoda, ki trenutno teče.
+const sourceTranslations = new Map();
 const FAILURE_RETRY_MS = Math.max(0, Number(process.env.FAILURE_RETRY_MS || 2 * 60 * 1000));
 
 const addonManifest = {
   id: 'com.stremio.slo.ai.translator',
-  version: '0.9.0',
+  version: '0.9.1',
   name: 'Slo AI Subtitle Translator (Gemini Flash)',
   description: 'Izjemno hitri in varčni slovenski podnapisi z Gemini Flash: ročna izbira vira (HR, IT, ANG), natančno SDH čiščenje in spolno ujemanje.',
   resources: ['subtitles'],
@@ -663,7 +665,9 @@ const SYNC_MAX_CANDIDATES = Math.max(1, Math.min(6, Number(process.env.SYNC_MAX_
 // Koliko NOVIH prenosov (brez predpomnilnika) sme porabiti en prevod pri izbiri vira.
 const SYNC_DOWNLOAD_BUDGET = Math.max(1, Math.min(15, Number(process.env.SYNC_DOWNLOAD_BUDGET || 6)));
 // Koliko ročno izbirnih virov na jezik pokažemo v Stremiu.
-const MANUAL_CHOICES_PER_LANGUAGE = Math.max(0, Math.min(8, Number(process.env.MANUAL_CHOICES_PER_LANGUAGE || 4)));
+// Privzeto 0: predvajalniki (npr. Nuvio) naložijo VSE ponujene podnapise naenkrat, zato bi vsak
+// dodatni vnos sprožil še en plačljiv prevod.
+const MANUAL_CHOICES_PER_LANGUAGE = Math.max(0, Math.min(8, Number(process.env.MANUAL_CHOICES_PER_LANGUAGE || 0)));
 const SUBTITLE_SYNC_ENABLED = String(process.env.SUBTITLE_SYNC || 'true').toLowerCase() !== 'false';
 
 function languageGroup(code) {
@@ -1198,11 +1202,11 @@ async function listManualSourceChoices(imdbId, season, episode, videoFileName) {
   return pickManualChoices(candidates, videoFileName);
 }
 
-function pickManualChoices(candidates, videoFileName) {
+function pickManualChoices(candidates, videoFileName, perLanguage = MANUAL_CHOICES_PER_LANGUAGE) {
   const choices = [];
   for (const language of SUPPORTED_SOURCE_LANGUAGES) {
     const ofLanguage = candidates.filter(c => languageGroup(c.language) === language);
-    for (const candidate of rankSubtitleCandidates(ofLanguage, videoFileName).slice(0, MANUAL_CHOICES_PER_LANGUAGE)) {
+    for (const candidate of rankSubtitleCandidates(ofLanguage, videoFileName).slice(0, perLanguage)) {
       choices.push({ ...candidate, sourceLanguage: language });
     }
   }
@@ -1829,6 +1833,26 @@ async function translateSubtitle(imdbId, sourceLanguage, videoHash, strict, seas
       }
     }
 
+    // Isti izvorni podnapis se prevaja samo enkrat: če ga že prevaja drug zahtevek
+    // (npr. "Prevod iz HR", ki je preklopil na IT, in "Prevod iz IT"), počakamo na tisti prevod.
+    const sourceKey = found.candidate?.fileId ? `${found.candidate.fileId}:${videoHash || ''}:${season || ''}:${episode || ''}` : null;
+    if (sourceKey) {
+      const running = sourceTranslations.get(sourceKey);
+      if (running && running.key !== key) {
+        console.log(`[translation] ${imdbId}: isti vir (${sourceFileName}) se že prevaja - počakam na ta prevod namesto novega`);
+        const sharedSrt = await running.promise;
+        const sharedEntry = { srt: sharedSrt, expiresAt: Date.now() + CACHE_TTL_MS };
+        cache.set(key, sharedEntry);
+        saveCacheEntryToDisk(key, sharedEntry);
+        return sharedSrt;
+      }
+      // `job` je ob prvem await že dodeljen, zato ga lahko delimo z drugimi zahtevki.
+      sourceTranslations.set(sourceKey, { key, promise: job });
+      job.catch(() => {}).finally(() => {
+        if (sourceTranslations.get(sourceKey)?.key === key) sourceTranslations.delete(sourceKey);
+      });
+    }
+
     // 2. Analiza likov in spolov (Gemini + TMDB) -> zemljevid ime lika -> spol
     const characters = await analyzeCharacters(rawSource, meta);
     const characterMap = buildCharacterGenderMap(meta, characters);
@@ -2388,12 +2412,18 @@ function createApp() {
       return res.json({ subtitles: [{ id, url: buildUrl(explicitLanguage), lang: 'slv', label }, ...manual] });
     }
 
-    const subtitles = [
-      { id: `slo-ai-${type}-${imdbId}-hr`, url: buildUrl('hr'), lang: 'slv', label: 'Prevod iz HR' },
-      { id: `slo-ai-${type}-${imdbId}-it`, url: buildUrl('it'), lang: 'slv', label: 'Prevod iz IT' },
-      { id: `slo-ai-${type}-${imdbId}-en`, url: buildUrl('en'), lang: 'slv', label: 'Prevod iz ANG' },
-      ...await manualChoiceEntries(SUPPORTED_SOURCE_LANGUAGES)
-    ];
+    // Privzeto en sam vnos: predvajalnik naloži vse ponujene podnapise naenkrat in vsak bi
+    // sprožil svoj prevod. "hr" brez stroge izbire sam preklopi HR -> IT -> EN.
+    // SOURCE_LANGUAGE_CHOICES=true vrne tudi ločene vnose za IT in ANG.
+    const showLanguageChoices = String(process.env.SOURCE_LANGUAGE_CHOICES || 'false').toLowerCase() === 'true';
+    const subtitles = showLanguageChoices
+      ? [
+          { id: `slo-ai-${type}-${imdbId}-hr`, url: buildUrl('hr'), lang: 'slv', label: 'Prevod iz HR' },
+          { id: `slo-ai-${type}-${imdbId}-it`, url: buildUrl('it'), lang: 'slv', label: 'Prevod iz IT' },
+          { id: `slo-ai-${type}-${imdbId}-en`, url: buildUrl('en'), lang: 'slv', label: 'Prevod iz ANG' }
+        ]
+      : [{ id: `slo-ai-${type}-${imdbId}-hr`, url: buildUrl('hr'), lang: 'slv', label: 'Slovenski prevod (AI)' }];
+    subtitles.push(...await manualChoiceEntries(SUPPORTED_SOURCE_LANGUAGES));
 
     return res.json({ subtitles });
   });

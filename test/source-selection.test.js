@@ -70,9 +70,11 @@ test('pickManualChoices groups Serbian/Bosnian with Croatian and limits choices 
     candidate({ fileId: 'f', language: 'en' }),
     candidate({ fileId: 'g', language: 'de' })
   ];
-  const choices = pickManualChoices(list, null);
+  const choices = pickManualChoices(list, null, 4);
   const hr = choices.filter(c => c.sourceLanguage === 'hr');
   assert.equal(hr.length, 4);
+  // Privzeto (MANUAL_CHOICES_PER_LANGUAGE=0) ni ročnih izbir, ker bi vsaka sprožila svoj prevod.
+  assert.equal(pickManualChoices(list, null).length, 0);
   assert.ok(choices.some(c => c.sourceLanguage === 'en' && c.fileId === 'f'));
   assert.ok(!choices.some(c => c.fileId === 'g'));
 });

@@ -32,7 +32,8 @@ Stremio addon za vrhunske slovenske podnapise s samodejno izbiro vira (Prioritet
    - Če noben kandidat ni potrjen, se preveri naslednji jezik; brez reference velja ujemanje imena izdaje.
 
 5. **Ročni ponovni prevod**:
-   - V Stremiu se poleg `Prevod iz HR/IT/ANG` prikažejo še vnosi `Ponovni prevod iz HR #1: <izdaja>`, `#2` ... (do 4 na jezik). Izbira takega vnosa prevede točno ta izvorni podnapis (vseeno časovno usklajen z videom), v ločen predpomnilnik.
+   - Privzeto Stremio/Nuvio dobi **en sam vnos** `Slovenski prevod (AI)`, ki sam izbere vir HR -> IT -> EN. Predvajalniki naložijo vse ponujene podnapise naenkrat, zato bi vsak dodatni vnos sprožil še en plačljiv prevod. Z `SOURCE_LANGUAGE_CHOICES=true` se prikažejo še ločeni vnosi `Prevod iz HR/IT/ANG`, z `MANUAL_CHOICES_PER_LANGUAGE` (npr. 4) pa vnosi `Ponovni prevod iz HR #1: <izdaja>`, ki prevedejo točno ta izvorni podnapis.
+   - Če več zahtevkov vodi do istega izvornega podnapisa (npr. `Prevod iz HR` je preklopil na IT, hkrati pa je zahtevan `Prevod iz IT`), se ta prevede samo enkrat.
 
 6. **Shranjevanje rezultata**:
    - Prevedeni slovenski podnapisi se trajno shranijo v `.sl.srt` datoteke na disk v predpomnilnik (`CACHE_DIR`).
@@ -59,4 +60,4 @@ V Renderju nastavite okoljske spremenljivke:
 - `TMDB_API_KEY` (brezplačni ključ na themoviedb.org)
 - `OPENSUBTITLES_API_KEY` (OpenSubtitles REST API ključ)
 - `PUBLIC_BASE_URL` (npr. `https://stremio-slo-ai-addon.onrender.com`)
-- neobvezno: `SUBTITLE_SYNC` (`false` izklopi sinhronizacijo), `SYNC_MAX_CANDIDATES` (privzeto 3), `SYNC_DOWNLOAD_BUDGET` (privzeto 6 prenosov na prevod), `MANUAL_CHOICES_PER_LANGUAGE` (privzeto 4), `GENDER_HELPER` (`false` izklopi hrvaškega pomočnika), `GENDER_HELPER_MAX_DOWNLOADS` (privzeto 2), `GENDER_REVIEW` (`false` izklopi lektorski in kontrolni krog), `GENDER_PROOFREAD` (`false`: namesto celotnega prevoda se pregledajo le sporne vrstice), `GENDER_PROOFREAD_BATCH` (privzeto 120 vrstic na klic), `GENDER_REVIEW_MAX_CUES` (privzeto 400 popravkov na film)
+- neobvezno: `SUBTITLE_SYNC` (`false` izklopi sinhronizacijo), `SYNC_MAX_CANDIDATES` (privzeto 3), `SYNC_DOWNLOAD_BUDGET` (privzeto 6 prenosov na prevod), `MANUAL_CHOICES_PER_LANGUAGE` (privzeto 0), `SOURCE_LANGUAGE_CHOICES` (`true` doda ločene vnose za HR/IT/ANG), `GENDER_HELPER` (`false` izklopi hrvaškega pomočnika), `GENDER_HELPER_MAX_DOWNLOADS` (privzeto 2), `GENDER_REVIEW` (`false` izklopi lektorski in kontrolni krog), `GENDER_PROOFREAD` (`false`: namesto celotnega prevoda se pregledajo le sporne vrstice), `GENDER_PROOFREAD_BATCH` (privzeto 120 vrstic na klic), `GENDER_REVIEW_MAX_CUES` (privzeto 400 popravkov na film)
